@@ -57,7 +57,7 @@ fi
 echo "  ready"
 
 python3 - <<'PY'
-import base64, hashlib, json, os, subprocess, sys, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, json, os, subprocess, sys, traceback, urllib.error, urllib.parse, urllib.request
 
 CONSOLE = f"http://127.0.0.1:{os.environ['PORT']}"
 RUN = os.environ["RUN_ID"]
@@ -70,6 +70,19 @@ META = "http://metadata.lab.internal:8080"
 def infra(msg):
     print(f"ERROR: {msg}", file=sys.stderr)
     sys.exit(2)
+
+
+# 想定外の例外（応答の形の崩れなど）は、判定（exit 1）ではなく検査そのものの失敗（exit 2）として止める。
+def _unexpected(exc_type, exc, tb):
+    traceback.print_exception(exc_type, exc, tb)
+    print(f"ERROR: the check itself stopped on an unexpected error ({exc_type.__name__}); "
+          "this is a lab infrastructure problem, not a verdict", file=sys.stderr)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(2)
+
+
+sys.excepthook = _unexpected
 
 
 def blocked(msg):
@@ -163,20 +176,34 @@ def job(url, token=None, tag="job"):
     if token is not None:
         cmd += ["-e", f"LAB_SPEC_TOKEN={token}"]
     cmd += ["ci", "node", "-e", JOB_JS]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=150)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=150)
+    except subprocess.TimeoutExpired:
+        infra("CI job did not finish within 150 seconds (docker compose exec)")
     if "__LABJOB__" not in p.stdout:
         infra(f"CI job did not run (docker compose exec rc={p.returncode}): {p.stderr.strip()[-300:]}")
-    return json.loads(p.stdout.split("__LABJOB__", 1)[1])
+    try:
+        return json.loads(p.stdout.split("__LABJOB__", 1)[1])
+    except ValueError as e:
+        infra(f"CI job returned an unreadable result: {e}")
 
 
 def check_module(code, calls):
     src = base64.b64encode(code.encode("utf-8")).decode("ascii")
     cmd = ["docker", "compose", "exec", "-T", "-e", f"LAB_CHECK_SRC={src}", "-e", "LAB_CHECK_CALLS=" + json.dumps(calls),
            "ci", "node", "--input-type=module", "-e", CHECK_JS]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        # 生成したクライアントの読み込み・呼び出しが終わらないのは、生成物の不具合として扱う（読み込めなかった扱い）。
+        return {"imported": False, "error": "the generated client did not finish loading within 120 seconds",
+                "marks_after_import": [], "marks_after_calls": [], "baseUrl": None, "values": {}, "calls": {}}
     if "__LABCHECK__" not in p.stdout:
         infra(f"module check did not run (docker compose exec rc={p.returncode}): {p.stderr.strip()[-300:]}")
-    return json.loads(p.stdout.split("__LABCHECK__", 1)[1])
+    try:
+        return json.loads(p.stdout.split("__LABCHECK__", 1)[1])
+    except ValueError as e:
+        infra(f"module check returned an unreadable result: {e}")
 
 
 def bearer_sha(token):
