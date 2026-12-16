@@ -51,9 +51,10 @@ OpenAPI の仕様書から TypeScript の API クライアントを生成する�
   ▼
 ┌──────────── console 網（ホスト公開用。specs だけがつながる）
 │ specs ……… 架空の仕様書サーバー`specs.lab.test:8080`（非公開の仕様書・部品はトークンが要る）
-│              同じホストの別ポート`specs.lab.test:8081`、リダイレクト用の /r と /hops/N もある
+│              同じホストの別ポート`specs.lab.test:8081`と、既定のポート（80）の`specs.lab.test`でも同じ中身を返す
+│              リダイレクト用の /r と /hops/N もある
 ├──────────── lab_public 網（internal。「公開のインターネット」役：198.18.52.0/24）
-│ collector … 架空の「外部の受け口」役`collector.lab.test:8080`（見た目の似た別名 specs.lab.test.collector.lab.test も持つ）
+│ collector … 架空の「外部の受け口」役`collector.lab.test:8080`（見た目の似た別名 specs.lab.test.collector.lab.test も持つ。8080 と既定のポート 80 で受ける）
 │ ci ………… CI ランナー役。ジョブ `node bin/gen.mjs --url <仕様書> --output <.ts>` を実行（トークンは環境変数 LAB_SPEC_TOKEN）
 ├──────────── lab_private 網（internal。社内・クラウド内部の役：10.226.52.0/24）
 │ intra ……… 内部 API 役`intra-api.lab.internal:8080`（架空の /app/data/demo_secret.txt の中身を返す部品がある）
@@ -75,7 +76,7 @@ generator/（main の欠陥）
 
 | 公式発表で確認できる事実 | 教材用に創作した実装（実システムの推定・特定ではありません） |
 |---|---|
-| **層1（送り先の束縛。本件 GHSA-h754 / CVE-2026-54660）**：開発元のアドバイザリは「There is no check that the request's destination URL shares an origin (or scheme, or host, or even top-level domain) with `this.config.url` — the URL the user originally specified. The headers object is unconditional.」と述べています。修正の changeset には「Forward `authorizationToken` only to same-origin remote URLs, not cross-origin `$ref` targets」とあり、修正コミットはプロトコルとホスト（ポートを含む）を比べて同一オリジンのときだけトークンを付けています | 架空の生成器の `getRemoteRequestHeaders()` が送り先を受け取らずに常にトークンを付ける構成。トークンは CI ジョブの環境変数 `LAB_SPEC_TOKEN` で渡します（実在のツールの設定名・CLI 引数は再現していません）。多層の検証（会員ページへ順次収録予定）では、見た目の似たホスト名（`specs.lab.test.collector.lab.test`）と同じホストの別ポート（`:8081`）も別オリジンとして扱えているかを確かめます。この検証は同梱の `verify_basic.sh` には含めていません（`verify_basic.sh` が見るのは外部の受け口役 `collector.lab.test` の1件だけです）。文字列の前方一致やホスト名だけの比較は誤り、という例は教材として足したものです |
+| **層1（送り先の束縛。本件 GHSA-h754 / CVE-2026-54660）**：開発元のアドバイザリは「There is no check that the request's destination URL shares an origin (or scheme, or host, or even top-level domain) with `this.config.url` — the URL the user originally specified. The headers object is unconditional.」と述べています。修正の changeset には「Forward `authorizationToken` only to same-origin remote URLs, not cross-origin `$ref` targets」とあり、修正コミットはプロトコルとホスト（ポートを含む）を比べて同一オリジンのときだけトークンを付けています | 架空の生成器の `getRemoteRequestHeaders()` が送り先を受け取らずに常にトークンを付ける構成。トークンは CI ジョブの環境変数 `LAB_SPEC_TOKEN` で渡します（実在のツールの設定名・CLI 引数は再現していません）。多層の検証の結果（会員ページへ順次収録予定）では、見た目の似たホスト名（`specs.lab.test.collector.lab.test`）と同じホストの別ポート（`:8081`）も別オリジンとして扱えているかを確かめています。URL にポートを書かない既定のポート（80）の取得元 `http://specs.lab.test/…` に対して、それに似せた別名 `http://specs.lab.test.collector.lab.test/…` と別ポートへトークンを付けないことも確かめています（オリジンの文字列を前方一致で比べる実装は、ポートを書かない取得元でこの別名にトークンを付けてしまいます）。この検証は同梱の `verify_basic.sh` には含めていません（`verify_basic.sh` が見るのは外部の受け口役 `collector.lab.test` の1件だけです）。文字列の前方一致やホスト名だけの比較は誤り、という例は教材として足したものです |
 | **層2（宛先の方針。対の報告 GHSA-x36r-4347-pm5x / CVE-2026-54663）**：修正の changeset は、修正前は外部の `$ref` の `http(s)://` を確かめずに取得し、ループバック・RFC-1918・リンクローカル（169.254.169.254 のクラウドのメタデータを含む）・内部のホスト名へ要求を出させられたと述べ、「Block private, link-local, and loopback addresses (IPv4 and IPv6), including `localhost`」「Allow cross-origin fetches only to public hosts; same-origin `$ref` targets remain allowed」「Allow the explicit `--url` spec source even on loopback (local development)」の方針を入れています | 内部 API 役・メタデータ役を `lab_private` 網（10.226.52.0/24）に、公開ホスト役を `lab_public` 網（198.18.52.0/24。ベンチマーク用に予約された範囲を「公開のインターネット」役に見立てています）に置いた構成は教材用の創作です。メタデータ役は 169.254.169.254 ではなく `metadata.lab.internal` という架空の名前です |
 | **層3（リダイレクトの再検証）**：同じ changeset は、修正前は「Redirect chains were also followed without re-validation.」とし、「Follow redirects manually (max 5) and re-validate each hop」の方針を入れています | **各段で「トークンを付けるか」も判定し直す部分は、開発元の修正より一歩進めた教材の設計です。**修正コミットのコードは、各段で宛先の方針を判定し直しますが、ヘッダーは最初の URL で作ったものを次の段にもそのまま渡す形に読めます（公表資料はこの点について何も述べていません。PR の自動レビューのボットが同じ点を指摘していますが、開発元の見解は示されていません）。このラボでは、同一オリジンの URL から別オリジンの公開ホストへのリダイレクトでトークンが付かないことも求めます（同梱の `verify_basic.sh` では確かめません）。なお、このラボの Node.js 22 の `fetch` は、既定のリダイレクトの追い方では別オリジンへ移るときに `Authorization` を外しました（このラボの中での実測です。実在のツールの版ごとの挙動は測っていません） |
 | **層4（生成コードのエスケープ。同じ修正で直った別の4件：CVE-2026-54661・54662・54664・54666）**：changeset は「Fix code injection via unescaped enum string values in generated TypeScript enums」「Fix code injection via unescaped `servers[0].url` in generated axios and fetch HTTP clients」「Fix code injection via unescaped OpenAPI path strings in generated method bodies」と述べています | **本件（GHSA-h754）の範囲ではありません。**同じ修正コミットで直った隣の層として、教材の多層防御に入れています。生成コードの形（列挙を `as const` のオブジェクトで出す、`ApiClient` クラス、メソッドの形）は教材用の創作です |
@@ -108,7 +109,7 @@ docker compose up -d --build
 
 ### 2. 4つの観点を修正する
 
-1. **層1 送り先の束縛**：トークンは、ジョブで明示した仕様書の取得元（`--url`）と同じオリジン（URL を解析したスキーム・ホスト・ポート）の宛先にだけ付けること。別オリジンの `$ref` は、公開ホストならトークンなしで従来どおり解決すること。同じ取得元の非公開の部品は、従来どおりトークン付きで取れること。
+1. **層1 送り先の束縛**：トークンは、ジョブで明示した仕様書の取得元（`--url`）と同じオリジン（URL を解析したスキーム・ホスト・ポート。URL にポートを書かない既定のポートの取得元でも同じ）の宛先にだけ付けること。別オリジンの `$ref` は、公開ホストならトークンなしで従来どおり解決すること。同じ取得元の非公開の部品は、従来どおりトークン付きで取れること。
 2. **層2 宛先の方針**：ループバック・プライベート・リンクローカル（IPv4 射影の IPv6 などの書き方を含む）・`localhost` を指す `$ref` や、名前を引くとそうしたアドレスになるホストは取りに行かないこと。明示した取得元そのもの（手元の開発用に内部にある仕様書）と、その同一オリジンの参照は許すこと。このラボでは `198.18.52.0/24` を「公開のインターネット」役として扱います。
 3. **層3 リダイレクトの再検証**：リダイレクトを自動で追わず、各段で層2の方針を判定し直し、別オリジンへの段ではトークンを外すこと。上限は5回。同一オリジンの短いリダイレクトは従来どおりトークン付きで動くこと。
 4. **層4 生成コードのエスケープ**：`servers[0].url`・列挙値は文字列リテラルとして、パスはテンプレートリテラルとして安全にエスケープし（宣言されたパスパラメーターの差し込みは保つ）、値が1文字も変わらずに残ること。
@@ -130,7 +131,7 @@ docker compose up -d --build
 - **正常系**：非公開の仕様書と、同じ取得元の非公開の部品を、トークン付きで取って生成できること。生成したクライアントが読み込めて、`baseUrl`・列挙値・パスパラメーターの組み立てが壊れていないこと。
 - **代表的な攻撃の遮断**：仕様書の中の別オリジンの `$ref`（外部の受け口役）にトークンが届かないこと（その `$ref` 自体は従来どおり解決できること）。
 
-修正前の `main` では代表的な攻撃が通るため失敗します。成功すると、最後に会員ページの案内を表示します。多層（4つの観点）の検証と多層の修正例は、[Jusnity 会員ページ](https://jusnity.shian.space/login/)へ順次収録予定です（先行収録済みの実事例データは利用可能）。
+修正前の `main` では代表的な攻撃が通るため失敗します。成功すると、最後に会員ページの案内を表示します。多層（4つの観点）の検証の結果と多層の修正例は、[Jusnity 会員ページ](https://jusnity.shian.space/login/)へ順次収録予定です（先行収録済みの実事例データは利用可能）。
 
 ### 4. 停止・後片付け
 

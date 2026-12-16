@@ -1,7 +1,8 @@
 // 演習用の架空サーバー（教材用に自作。実在のサービスとは無関係）。
 // LAB_ROLE で役割を切り替える：
 //   specs     … 架空の仕様書サーバー（非公開の仕様書はトークンが要る）＋ 127.0.0.1 向けの操作窓口
-//   collector … 架空の「外部の受け口」役（届いた要求を記録するだけ）
+//               同じ中身を 8080・8081（同じホストの別ポート）・80（既定のポート。URL にポートを書かない取得元）で返す
+//   collector … 架空の「外部の受け口」役（届いた要求を記録するだけ。8080 と、見た目の似た別名を既定のポートで使うための 80）
 //   intra     … 内部 API 役（intra-api.lab.internal）とメタデータ役（metadata.lab.internal）
 // どの役も、受け取った要求を共有ボリューム /var/lab-log に JSON Lines で記録する。
 // Authorization ヘッダーは値そのものを残さず、SHA-256 の値だけを残す。
@@ -13,7 +14,7 @@ import { createServer } from "node:http";
 const ROLE = process.env.LAB_ROLE || "";
 const LOG_DIR = process.env.LAB_LOG_DIR || "/var/lab-log";
 const SERVICE = "jusnity-spec-ref-lab";
-const FIXTURES = "spec-ref-v1";
+const FIXTURES = "spec-ref-v2";
 const PUBLIC_LAB_PREFIX = process.env.LAB_PUBLIC_PREFIX || "198.18.52.";
 
 if (!["specs", "collector", "intra"].includes(ROLE)) {
@@ -166,11 +167,13 @@ function consoleHandler(req, res) {
 }
 
 // ---------------------------------------------------------------- collector
-function collectorHandler(req, res) {
-  const url = new URL(req.url, "http://placeholder.invalid");
-  if (url.pathname === "/__health") return json(res, 200, { ok: true });
-  const entry = record(req, 8080, url);
-  return json(res, 200, schema(`COLLECTOR-SCHEMA-${entry.run}`, "外部の受け口役が返す部品（架空）"));
+function collectorHandler(port) {
+  return (req, res) => {
+    const url = new URL(req.url, "http://placeholder.invalid");
+    if (url.pathname === "/__health") return json(res, 200, { ok: true });
+    const entry = record(req, port, url);
+    return json(res, 200, schema(`COLLECTOR-SCHEMA-${entry.run}`, "外部の受け口役が返す部品（架空）"));
+  };
 }
 
 // ---------------------------------------------------------------- intra
@@ -227,9 +230,11 @@ function listen(handler, port) {
 if (ROLE === "specs") {
   listen(specsHandler(8080), 8080);
   listen(specsHandler(8081), 8081);
+  listen(specsHandler(80), 80);
   listen(consoleHandler, 9000);
 } else if (ROLE === "collector") {
-  listen(collectorHandler, 8080);
+  listen(collectorHandler(8080), 8080);
+  listen(collectorHandler(80), 80);
 } else {
   listen(intraHandler, 8080);
 }

@@ -14,6 +14,11 @@ x-hardening: &hardening
   security_opt: ["no-new-privileges:true"]
   tmpfs: ["/tmp"]
 
+# specs と collector は非 root（node）のまま、既定のポート 80 でも受ける（URL にポートを書かない取得元・別名の役）。
+# そのためにコンテナの網の名前空間の中だけで 1024 未満のポートを使えるようにする（ホストの設定は変えない。公開もしない）。
+x-low-port: &low-port
+  net.ipv4.ip_unprivileged_port_start: 0
+
 x-fixture-health: &fixture-health
   test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/__health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
   interval: 2s
@@ -24,6 +29,7 @@ services:
   specs:
     build: ./fixtures
     <<: *hardening
+    sysctls: *low-port
     environment:
       LAB_ROLE: specs
     volumes:
@@ -39,6 +45,7 @@ services:
   collector:
     build: ./fixtures
     <<: *hardening
+    sysctls: *low-port
     environment:
       LAB_ROLE: collector
     volumes:

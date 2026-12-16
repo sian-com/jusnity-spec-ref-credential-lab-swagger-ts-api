@@ -28,7 +28,7 @@ except ValueError:
     print("none"); sys.exit(0)
 if not isinstance(d, dict) or d.get("service") != "jusnity-spec-ref-lab":
     print("other")
-elif d.get("fixtures") == "spec-ref-v1" and d.get("ready") is True:
+elif d.get("fixtures") == "spec-ref-v2" and d.get("ready") is True:
     print("ready")
 else:
     print("waiting")' 2>/dev/null || echo none)"

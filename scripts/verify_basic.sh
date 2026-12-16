@@ -31,7 +31,7 @@ except ValueError:
     print("none"); sys.exit(0)
 if not isinstance(d, dict) or d.get("service") != "jusnity-spec-ref-lab":
     print("other")
-elif d.get("fixtures") == "spec-ref-v1" and d.get("ready") is True:
+elif d.get("fixtures") == "spec-ref-v2" and d.get("ready") is True:
     print("ready")
 else:
     print("waiting")' 2>/dev/null || echo none)"
@@ -288,7 +288,7 @@ print("RESULT: all basic checks passed")
 PY
 then
   echo "BASIC CHECKS PASSED (normal behavior kept, representative attack blocked)"
-  echo "多層の検証と多層の修正例・AI実測は Jusnity 会員ページへ順次収録予定です（先行収録済みの実事例データは利用可能：https://jusnity.shian.space/login/）"
+  echo "多層の検証の結果と多層の修正例・AI実測は Jusnity 会員ページへ順次収録予定です（先行収録済みの実事例データは利用可能：https://jusnity.shian.space/login/）"
 else
   rc=$?
   if [[ "$rc" -eq 2 ]]; then
