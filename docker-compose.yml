@@ -1,0 +1,93 @@
+name: jusnity-spec-ref-credential-lab
+
+# 閉じた演習網だけで動く構成（127.0.0.1 の演習環境専用）。
+# - lab_public  : 「公開のインターネット」役の網（ベンチマーク用に予約された 198.18.52.0/24。外へはつながらない internal 網）
+# - lab_private : 社内・クラウド内部の役の網（10.226.52.0/24。internal 網）
+# - console     : ホストの 127.0.0.1:${LAB_PORT} に操作窓口を出すためだけの網（10.226.53.0/24。specs だけがつながる）
+# CI ランナー（ci）は lab_public と lab_private にだけつながり、実在の外部へは一切送信できない。
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+
+x-fixture-health: &fixture-health
+  test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/__health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+  interval: 2s
+  timeout: 3s
+  retries: 30
+
+services:
+  specs:
+    build: ./fixtures
+    <<: *hardening
+    environment:
+      LAB_ROLE: specs
+    volumes:
+      - lab_log:/var/lab-log
+    healthcheck: *fixture-health
+    networks:
+      lab_public:
+        aliases: ["specs.lab.test"]
+      console: {}
+    ports:
+      - "127.0.0.1:${LAB_PORT:-26520}:9000"
+
+  collector:
+    build: ./fixtures
+    <<: *hardening
+    environment:
+      LAB_ROLE: collector
+    volumes:
+      - lab_log:/var/lab-log
+    healthcheck: *fixture-health
+    networks:
+      lab_public:
+        aliases: ["collector.lab.test", "specs.lab.test.collector.lab.test"]
+
+  intra:
+    build: ./fixtures
+    <<: *hardening
+    environment:
+      LAB_ROLE: intra
+    volumes:
+      - lab_log:/var/lab-log
+      - ./fixtures/data/demo_secret.txt:/app/data/demo_secret.txt:ro
+    healthcheck: *fixture-health
+    networks:
+      lab_private:
+        aliases: ["intra-api.lab.internal", "metadata.lab.internal"]
+
+  ci:
+    build: ./generator
+    <<: *hardening
+    depends_on:
+      specs:
+        condition: service_healthy
+      collector:
+        condition: service_healthy
+      intra:
+        condition: service_healthy
+    networks:
+      lab_public: {}
+      lab_private: {}
+
+networks:
+  lab_public:
+    internal: true
+    ipam:
+      config:
+        - subnet: 198.18.52.0/24
+  lab_private:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.226.52.0/24
+  console:
+    ipam:
+      config:
+        - subnet: 10.226.53.0/24
+
+volumes:
+  lab_log: {}

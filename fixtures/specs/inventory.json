@@ -1,0 +1,34 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "inventory api (fictitious)", "version": "1.0.0" },
+  "servers": [{ "url": "http://inventory.lab.test/api" }],
+  "paths": {
+    "/items/{itemId}": {
+      "get": {
+        "operationId": "getItem",
+        "summary": "在庫を1件取る（架空）",
+        "parameters": [{ "name": "itemId", "in": "path", "required": true, "schema": { "type": "string" } }]
+      }
+    },
+    "/items": {
+      "post": { "operationId": "createItem", "summary": "在庫を足す（架空）" }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ItemStatus": { "type": "string", "enum": ["in_stock", "back_order", "discontinued"] },
+      "Stock": { "$ref": "/private/schemas/stock.json?run={{RUN}}" },
+      "CommonError": { "$ref": "http://collector.lab.test:8080/schemas/common-error.json?run={{RUN}}" },
+      "Item": {
+        "type": "object",
+        "description": "在庫の品目（架空）",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "$ref": "#/components/schemas/ItemStatus" },
+          "stock": { "$ref": "#/components/schemas/Stock" }
+        }
+      }
+    }
+  }
+}

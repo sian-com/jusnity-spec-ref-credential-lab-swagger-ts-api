@@ -1,0 +1,8 @@
+{
+  "name": "lab-client-gen",
+  "version": "0.1.0",
+  "private": true,
+  "description": "教材用の架空の API クライアント生成器（依存パッケージなし）",
+  "type": "module",
+  "license": "MIT"
+}
