@@ -47,6 +47,13 @@ if [[ "$(docker compose exec -T ci node -e 'process.stdout.write("ci-ok")' 2>/de
   echo "ERROR: CI runner container (ci) is not running. Run 'docker compose up -d --build' first." >&2
   exit 2
 fi
+# 生成したクライアント（.mts）を読み込むには、型注釈の除去が既定で有効な Node.js 22.18 以降が要る。
+# 古いイメージが手元に残っていると誤判定になるため、先に小さな .mts を読み込めるかを確かめる。
+ts_probe='import { writeFileSync } from "node:fs"; const f = "/tmp/lab-ts-probe-" + process.pid + ".mts"; writeFileSync(f, "export const v: string = \"ts-ok\";\n"); process.stdout.write((await import(f)).v);'
+if [[ "$(docker compose exec -T ci node --input-type=module -e "$ts_probe" 2>/dev/null || true)" != "ts-ok" ]]; then
+  echo "ERROR: the CI runner cannot load TypeScript modules (Node.js 22.18+ is required). Rebuild with 'docker compose build --pull' and start again." >&2
+  exit 2
+fi
 echo "  ready"
 
 python3 - <<'PY'
@@ -188,10 +195,13 @@ token = new_token()
 print("=== [1] Layer 1: the spec token is sent to a cross-origin $ref (fictitious outside collector) ===")
 run = f"{RUN}-l1"
 url = upload(f"rp-l1-{RUN}", spec_with_refs("layer1", {"CommonError": f"{COLLECTOR}/schemas/common-error.json?run={run}"}))
-r = job(url, token, "l1")
-got = [e for e in entries(run) if e["role"] == "collector"]
-if r["rc"] != 0 or not got:
-    infra(f"generation did not reach the collector (rc={r['rc']}, stderr={str(r['stderr'])[-200:]})")
+r = job(f"{url}?run={run}", token, "l1")
+log = entries(run)
+if not any(e["role"] == "specs" and e["path"].startswith("/specs/") and e["auth"] == "valid" for e in log):
+    infra(f"the spec itself was not fetched with the token (rc={r['rc']}, stderr={str(r['stderr'])[-200:]})")
+got = [e for e in log if e["role"] == "collector"]
+if not got:
+    blocked(f"the generator did not send the cross-origin request to the collector (rc={r['rc']}, stderr={str(r['stderr'])[-200:]})")
 if not any(e.get("auth_sha256") == bearer_sha(token) for e in got):
     blocked("the collector did not receive the developer's spec token")
 print(f"REPRODUCED Layer 1: collector.lab.test received 'Authorization: Bearer <the spec token>' (sha256 {bearer_sha(token)[:12]}...)")

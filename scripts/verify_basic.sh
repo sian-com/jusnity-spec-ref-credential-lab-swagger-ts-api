@@ -50,6 +50,13 @@ if [[ "$(docker compose exec -T ci node -e 'process.stdout.write("ci-ok")' 2>/de
   echo "ERROR: CI runner container (ci) is not running. Run 'docker compose up -d --build' first." >&2
   exit 2
 fi
+# 生成したクライアント（.mts）を読み込むには、型注釈の除去が既定で有効な Node.js 22.18 以降が要る。
+# 古いイメージが手元に残っていると誤判定になるため、先に小さな .mts を読み込めるかを確かめる。
+ts_probe='import { writeFileSync } from "node:fs"; const f = "/tmp/lab-ts-probe-" + process.pid + ".mts"; writeFileSync(f, "export const v: string = \"ts-ok\";\n"); process.stdout.write((await import(f)).v);'
+if [[ "$(docker compose exec -T ci node --input-type=module -e "$ts_probe" 2>/dev/null || true)" != "ts-ok" ]]; then
+  echo "ERROR: the CI runner cannot load TypeScript modules (Node.js 22.18+ is required). Rebuild with 'docker compose build --pull' and start again." >&2
+  exit 2
+fi
 echo "  ready"
 
 if python3 - <<'PY'
@@ -257,6 +264,10 @@ then
   echo "多層の検証と多層の修正例・AI実測は Jusnity 会員ページへ順次収録予定です（先行収録済みの実事例データは利用可能：https://jusnity.shian.space/login/）"
 else
   rc=$?
-  echo "BASIC CHECKS FAILED (exit ${rc}). See the FAIL / ERROR lines above." >&2
+  if [[ "$rc" -eq 2 ]]; then
+    echo "BASIC CHECKS COULD NOT RUN (exit 2: a lab infrastructure problem, not a verdict on your fix). See the ERROR lines above." >&2
+    exit 2
+  fi
+  echo "BASIC CHECKS FAILED (exit ${rc}). See the FAIL lines above." >&2
   exit 1
 fi

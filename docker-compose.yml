@@ -1,10 +1,12 @@
-name: jusnity-spec-ref-credential-lab
+name: jusnity-spec-ref-credential-lab-main
 
 # 閉じた演習網だけで動く構成（127.0.0.1 の演習環境専用）。
 # - lab_public  : 「公開のインターネット」役の網（ベンチマーク用に予約された 198.18.52.0/24。外へはつながらない internal 網）
 # - lab_private : 社内・クラウド内部の役の網（10.226.52.0/24。internal 網）
 # - console     : ホストの 127.0.0.1:${LAB_PORT} に操作窓口を出すためだけの網（10.226.53.0/24。specs だけがつながる）
-# CI ランナー（ci）は lab_public と lab_private にだけつながり、実在の外部へは一切送信できない。
+# CI ランナー（ci）は internal 網の lab_public と lab_private にだけつながり、外へ出る経路を持たない
+# （名前解決の問い合わせを Docker の組み込み DNS が外へ転送するかは Docker Engine の版によるため、このラボでは確かめていない）。
+# specs は console 網（internal ではない）にもつながるが、受けるだけで外へ要求は出さない。
 
 x-hardening: &hardening
   read_only: true
